@@ -9,6 +9,14 @@
     const startMs = Date.parse(data.start.replace(" ", "T") + "Z");
     const timeOf = i => new Date(startMs + i * 3600000);
 
+    // XGBoost compares 32-bit floats, so split thresholds are rounded to 32 bits once, at load time.
+    for (const set of ["models", "q10", "q90"]) {
+      if (!model[set]) continue;
+      for (const h in model[set]) for (const tr of model[set][h].trees) for (let n = 0; n < tr.f.length; n++) if (tr.f[n] >= 0) tr.v[n] = f32(tr.v[n]);
+    }
+    // Which explanation group each feature belongs to (for the "why this forecast" panel).
+    const groupNames = Object.keys(model.groups || {}), groupOf = model.features.map(f => groupNames.findIndex(g => model.groups[g].includes(f)));
+
     /* Feature vector for hour index i. `o` may override the current conditions (what-if mode):
        {pm, temp, dewp, pres, wind_speed, wind_dir, rain_hours, snow_hours}. Returns null if history is incomplete. */
     function features(i, o = {}) {
@@ -42,15 +50,34 @@
       return Math.max(sum, 0);                   // a concentration cannot be negative
     }
 
-    /* Forecast for every horizon from hour index i. Returns [{h, value}] or null. */
+    /* Forecast for every horizon from hour index i: [{h, value, lo, hi}] or null.
+       lo and hi are the 10th and 90th percentile models (an 80% interval). */
     function forecast(i, overrides) {
       const x = features(i, overrides);
       if (!x) return null;
-      return model.horizons.map(h => ({ h, value: predictOne(model.models[h], x) }));
+      return model.horizons.map(h => {
+        const value = predictOne(model.models[h], x);
+        if (!model.q10) return { h, value };
+        const a = predictOne(model.q10[h], x), b = predictOne(model.q90[h], x);
+        return { h, value, lo: Math.min(a, b, value), hi: Math.max(a, b, value) };
+      });
+    }
+
+    /* Why is the forecast what it is? Every time a tree splits on a feature, the expected prediction changes;
+       that change is credited to the feature's group. average + sum of the parts = the forecast. */
+    function explain(i, h, overrides) {
+      const x = features(i, overrides), m = model.models[h];
+      if (!x || !m.trees[0].e) return null;
+      const parts = groupNames.map(() => 0); let average = m.base;
+      for (const tr of m.trees) {
+        let n = 0; average += tr.e[0];
+        while (tr.f[n] >= 0) { const next = x[tr.f[n]] < tr.v[n] ? tr.y[n] : tr.n[n]; parts[groupOf[tr.f[n]]] += tr.e[next] - tr.e[n]; n = next; }
+      }
+      return { average, parts: groupNames.map((g, k) => ({ group: g, value: parts[k] })), total: average + parts.reduce((s, v) => s + v, 0) };
     }
 
     const indexOf = date => Math.round((date.getTime() - startMs) / 3600000);
-    return { features, forecast, timeOf, indexOf, horizons: model.horizons, wind: WIND, data };
+    return { features, forecast, explain, timeOf, indexOf, horizons: model.horizons, wind: WIND, data };
   }
 
   root.SmogModel = { create };

@@ -45,7 +45,7 @@
   // Forecast studio
   // =====================================================================================
   const iMin = M.indexOf(new Date(Date.UTC(2014, 0, 1, 0))), iMax = DATA.hours - 25;
-  const S = { i: M.indexOf(new Date(Date.UTC(2014, 3, 14, 9))), reveal: false, o: {}, timer: null };
+  const S = { i: M.indexOf(new Date(Date.UTC(2014, 3, 14, 9))), reveal: false, o: {}, timer: null, why: 24 };
   const SLIDERS = [["pm", "Current PM2.5", "µg/m³", 0, 600, 1], ["wind_speed", "Wind speed (cumulated)", "m/s", 0, 200, 1], ["temp", "Temperature", "°C", -20, 42, 1],
                    ["dewp", "Dew point", "°C", -40, 28, 1], ["pres", "Air pressure", "hPa", 990, 1046, 1], ["rain_hours", "Hours of rain so far", "h", 0, 36, 1]];
 
@@ -55,6 +55,19 @@
   $("windSeg").addEventListener("click", e => { if (e.target.dataset.w != null) { S.o.wind_dir = +e.target.dataset.w; drawStudio(); } });
   $("reset").addEventListener("click", () => { S.o = {}; drawStudio(); });
   $("reveal").addEventListener("change", e => { S.reveal = e.target.checked; drawStudio(); });
+
+  $("whyCtl").innerHTML = H.map(h => `<button class="seg" data-h="${h}" type="button">${h} h ahead</button>`).join("");
+  $("whyCtl").addEventListener("click", e => { if (e.target.dataset.h) { S.why = +e.target.dataset.h; drawStudio(); } });
+
+  function drawWhy(changed) {
+    document.querySelectorAll("#whyCtl .seg").forEach(b => b.classList.toggle("on", +b.dataset.h === S.why));
+    const e = M.explain(S.i, S.why, changed ? S.o : undefined);
+    if (!e) { $("why").innerHTML = ""; $("whySum").textContent = ""; return; }
+    const parts = e.parts.slice().sort((a, b) => Math.abs(b.value) - Math.abs(a.value)), mx = Math.max(1, ...parts.map(p => Math.abs(p.value)));
+    $("why").innerHTML = parts.map(p => { const w = 50 * Math.abs(p.value) / mx, up = p.value >= 0;
+      return `<div class="why-row"><span>${p.group}</span><div class="why-track"><div class="why-bar" style="width:${w.toFixed(1)}%;${up ? "left:50%" : `right:50%`};background:var(${up ? "--up" : "--down"})"></div></div><span class="why-val">${up ? "+" : "−"}${f0(Math.abs(p.value))}</span></div>`; }).join("");
+    $("whySum").innerHTML = `Average forecast <b>${f0(e.average)}</b> µg/m³, plus and minus the effects above, gives <b>${f0(Math.max(e.total, 0))}</b> µg/m³ for ${S.why} hour${S.why > 1 ? "s" : ""} ahead${changed ? " (what-if values)" : ""}.`;
+  }
 
   function goTo(i) { S.i = Math.max(iMin, Math.min(iMax, i)); S.o = {}; drawStudio(); }
   $("date").addEventListener("change", e => { if (!e.target.value) return; const [y, m, d] = e.target.value.split("-").map(Number); goTo(M.indexOf(new Date(Date.UTC(y, m - 1, d, M.timeOf(S.i).getUTCHours())))); });
@@ -89,7 +102,7 @@
     const fc = M.forecast(i), wf = changed ? M.forecast(i, S.o) : null;
     if (!fc) {
       $("chForecast").innerHTML = `<p class="note">The monitor has a gap of more than 6 hours in the last 24 hours, so no forecast can be made for this moment. Move to another hour.</p>`;
-      $("tiles").innerHTML = ""; $("advice").textContent = ""; $("delta").textContent = "No forecast available here."; return;
+      $("tiles").innerHTML = ""; $("advice").textContent = ""; $("delta").textContent = "No forecast available here."; $("why").innerHTML = ""; $("whySum").textContent = ""; return;
     }
 
     // ----- Chart: 48 hours of history, forecast points, optional actual future and what-if line -----
@@ -100,23 +113,25 @@
                     { name: "Forecast", color: "var(--c-forecast)", markers: true, points: [[0, now]].concat(fc.map(p => [p.h, p.value])) }];
     if (wf) series.push({ name: "What-if forecast", color: "var(--c-whatif)", markers: "diamond", dash: "2 5", points: [[0, S.o.pm != null ? S.o.pm : now]].concat(wf.map(p => [p.h, p.value])) });
     if (S.reveal) series.push({ name: "What actually happened", color: "var(--c-actual)", dash: "7 5", points: future });
-    const top = Math.max(120, ...series.flatMap(s => s.points.map(p => p[1])), ...fc.map(p => p.value + mae(p.h))) * 1.12;
+    const top = Math.max(120, ...series.flatMap(s => s.points.map(p => p[1])), ...fc.map(p => p.hi)) * 1.1;
     Charts.line($("chForecast"), { series, height: 360, xDomain: [-48, 24], yDomain: [0, top], vline: 0, yLabel: "PM2.5 (µg/m³)", yFmt: f0, yTickFmt: f0,
       xTicks: [-48, -36, -24, -12, 0, 6, 12, 24], xTickFmt: v => (v === 0 ? "now" : (v > 0 ? "+" : "−") + Math.abs(v) + " h"), snap: Math.round, tolerance: 0.4,
-      tipTitle: v => fmtTime(M.timeOf(i + v)), whiskers: fc.map(p => ({ x: p.h, y: p.value, e: mae(p.h), color: "var(--c-forecast)" })),
+      tipTitle: v => fmtTime(M.timeOf(i + v)), area: { name: "80% range", color: "var(--c-forecast)", points: [[0, now, now]].concat(fc.map(p => [p.h, p.lo, p.hi])) },
       bands: AQI.names.map((n, k) => ({ y0: AQI.edges[k], y1: k < 5 ? AQI.edges[k + 1] : 1e9, color: AQI.colors[k], label: ["Good", "Moderate", "Sensitive", "Unhealthy", "Very unhealthy", "Hazardous"][k] })) });
 
     // ----- Forecast tiles -----
     $("tiles").innerHTML = fc.map(p => {
       const c = cat(p.value), when = M.timeOf(i + p.h), act = DATA.observed[i + p.h] ? DATA.pm[i + p.h] : null;
-      let reveal = `<span>Typical error ± ${f0(mae(p.h))}</span>`;
-      if (S.reveal) reveal = act == null ? "Actual: no reading" : `Actual <b>${f0(act)}</b> · ${AQI.names[cat(act)]}<br>Error ${p.value - act >= 0 ? "+" : "−"}${f0(Math.abs(p.value - act))}`;
+      let reveal = `<span>Likely ${f0(p.lo)}–${f0(p.hi)}</span>`;
+      if (S.reveal) reveal = act == null ? "Actual: no reading" : `Actual <b>${f0(act)}</b> · ${act >= p.lo && act <= p.hi ? "inside" : "outside"} the range ${f0(p.lo)}–${f0(p.hi)}`;
       return `<div class="tile" style="--b:${AQI.colors[c]}"><div class="h">+${p.h} h · ${fmtShort(when)}</div><div class="v">${f0(p.value)}</div><div class="c" style="color:${AQI.colors[c]}">${AQI.names[c]}</div><div class="a">${reveal}</div></div>`;
     }).join("");
 
     const last = fc[fc.length - 1], cl = cat(last.value);
     $("advice").style.setProperty("--b", AQI.colors[cl]);
     $("advice").innerHTML = `<b>In 24 hours (${fmtTime(M.timeOf(i + 24))}): ${AQI.names[cl]}, about ${f0(last.value)} µg/m³.</b> ${AQI.advice[cl]}`;
+
+    drawWhy(changed);
 
     // ----- What-if summary -----
     if (!wf) $("delta").innerHTML = "Move a slider or change the wind direction to ask the model a what-if question.";
@@ -127,7 +142,7 @@
   // =====================================================================================
   // Model arena
   // =====================================================================================
-  const MODELS = R.models, MC = { "Persistence": "var(--m-persistence)", "Ridge": "var(--m-ridge)", "Random Forest": "var(--m-rf)", "XGBoost": "var(--m-xgb)", "LSTM": "var(--m-lstm)" };
+  const MODELS = R.models, MC = { "Persistence": "var(--m-persistence)", "Ridge": "var(--m-ridge)", "Random Forest": "var(--m-rf)", "XGBoost": "var(--m-xgb)", "LSTM": "var(--m-lstm)", "Ensemble": "var(--m-ens)" };
   const METRICS = { rmse: ["RMSE", "Root mean squared error in µg/m³. Lower is better.", f1, false], mae: ["MAE", "Mean absolute error in µg/m³. Lower is better.", f1, false],
     r2: ["R²", "Share of the variance explained. Higher is better; below zero is worse than predicting the average.", f3, true],
     skill: ["Skill vs persistence", "Improvement in RMSE over the naive “future = now” baseline. Higher is better.", v => pct(v, 1), true],
@@ -172,6 +187,20 @@
     $("cm").innerHTML = `<div class="cmx"><div class="lab">actual ↓ · predicted →</div>${short.map(s => `<div class="lab">${s}</div>`).join("")}` + cm.map((row, a) => { const tot = row.reduce((s, v) => s + v, 0) || 1;
       return `<div class="lab">${short[a]}</div>` + row.map((v, p) => { const q = v / tot; return `<div class="cell" style="background:color-mix(in srgb, var(--accent-strong) ${Math.round(q * 100)}%, var(--surface-2));color:${q > 0.5 ? "#fff" : "var(--ink)"};${a === p ? "outline:1px solid var(--accent)" : ""}" title="${v} hours">${Math.round(q * 100)}</div>`; }).join(""); }).join("") + `</div>`;
     Charts.hbar($("chImp"), { items: R.importance[A.imp].map(([k, v]) => [FEAT[k] || k, v]), color: "var(--m-xgb)" });
+
+    // ----- Extra experiments -----
+    const O = R.oracle, I = R.intervals, AL = R.alert;
+    $("oracleSub").textContent = `XGBoost retrained with the real weather of the target hour as extra input. At 24 hours the error falls from ${f1(val("XGBoost", 24, "rmse"))} to ${f1(O[24].rmse)} µg/m³ (${pct(O[24].gain_vs_xgboost)} lower) and R² rises from ${val("XGBoost", 24, "r2").toFixed(2)} to ${O[24].r2.toFixed(2)}.`;
+    Charts.bar($("chOracle"), { categories: H.map(h => h + " h"), height: 300, fmt: f1, tickFmt: f0, yLabel: "RMSE (µg/m³)", series: [
+      { name: "Persistence", color: "var(--m-persistence)", values: H.map(h => val("Persistence", h, "rmse")) },
+      { name: "XGBoost (current weather only)", color: "var(--m-xgb)", values: H.map(h => val("XGBoost", h, "rmse")) },
+      { name: "XGBoost (perfect weather forecast)", color: "var(--m-rf)", values: H.map(h => O[h].rmse) }] });
+    Charts.bar($("chCover"), { categories: H.map(h => h + " h"), height: 260, yMax: 1, fmt: v => pct(v), tickFmt: v => pct(v), series: [{ name: "Coverage", color: "var(--accent-strong)", values: H.map(h => I[h].coverage) }] });
+    $("coverNote").innerHTML = `Target: <b>80%</b>. One hour ahead the ranges cover ${pct(I[1].coverage)}; a day ahead only ${pct(I[24].coverage)}, even though the average range is ${f0(I[24].mean_width)} µg/m³ wide. The model is overconfident at long horizons.`;
+    $("alertTable").innerHTML = `<table class="mini"><thead><tr><th>Ahead</th><th>Classifier</th><th>Threshold</th><th>Persistence</th></tr></thead><tbody>` +
+      H.map(h => `<tr><td>${h} h</td><td>${f3(AL[h].classifier.f1)}</td><td>${f3(AL[h].regression.f1)}</td><td>${f3(val("Persistence", h, "alert_f1"))}</td></tr>`).join("") + `</tbody></table>`;
+    const dA = AL[24].classifier.f1 - AL[24].regression.f1;
+    $("alertNote").innerHTML = `No real gain: at 24 hours the classifier scores ${f3(AL[24].classifier.f1)} and the thresholded forecast ${f3(AL[24].regression.f1)} (difference ${dA >= 0 ? "+" : "−"}${Math.abs(dA).toFixed(3)}). Both beat persistence.`;
   }
 
   // =====================================================================================
@@ -191,13 +220,27 @@
     Charts.bar($("chSpeed"), { categories: E.by_wind_speed.labels, series: [{ name: "Mean PM2.5", values: E.by_wind_speed.values, color: "var(--accent-strong)" }], fmt: f0, tickFmt: f0, height: 260, yLabel: "µg/m³" });
     Charts.line($("chAc"), { series: [{ name: "Autocorrelation", color: "var(--c-forecast)", points: E.autocorr.map((v, k) => [k + 1, v]) }], height: 260, xDomain: [1, 72], yDomain: [0, 1], xTicks: [1, 3, 6, 12, 24, 36, 48, 72], xTickFmt: v => v + " h",
       xLabel: "Hours earlier", yLabel: "Correlation", yFmt: f3, yTickFmt: v => v.toFixed(1), snap: Math.round, tipTitle: v => v + " hours earlier" });
+
+    // ----- Lahore case study -----
+    const LA = R.lahore, t0 = Date.parse(LA.test_series.start + "T00:00Z"), dayLabel = k => { const d = new Date(t0 + k * 86400000); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+    Charts.bar($("chLahoreMonth"), { categories: MONTHS, height: 280, fmt: f0, tickFmt: f0, labels: false, yLabel: "µg/m³", series: [
+      { name: "Beijing 2010–2014", color: "var(--accent-strong)", values: LA.beijing_monthly }, { name: "Lahore 2022–2026", color: "var(--m-lstm)", values: LA.monthly }] });
+    const n = LA.test_series.actual.length;
+    Charts.line($("chLahoreSeries"), { height: 280, yLabel: "PM2.5 (µg/m³)", yFmt: f0, yTickFmt: f0, snap: Math.round, tipTitle: dayLabel,
+      xTicks: [0, Math.round(n / 4), Math.round(n / 2), Math.round(3 * n / 4), n - 1], xTickFmt: k => { const d = new Date(t0 + k * 86400000); return `${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; },
+      series: [{ name: "Actual", color: "var(--c-history)", points: LA.test_series.actual.map((v, k) => [k, v]) }, { name: "XGBoost, one day earlier", color: "var(--m-lstm)", points: LA.test_series.predicted.map((v, k) => [k, v]) }] });
+    const lr = LA.results, lbest = Object.keys(lr).reduce((a, b) => (lr[b].rmse < lr[a].rmse ? b : a));
+    $("lahoreSub").textContent = `Trained on ${LA.train_days} days (2022–2024), tested on ${LA.test_days} days. ${lbest} is best and beats “tomorrow = today” by ${pct(lr[lbest].skill, 1)}.`;
+    $("lahoreTable").innerHTML = `<table><thead><tr><th>Model</th><th>RMSE</th><th>MAE</th><th>R²</th><th>Skill</th></tr></thead><tbody>` + Object.keys(lr).map(k =>
+      `<tr><td>${k}</td><td class="${k === lbest ? "best" : ""}">${f1(lr[k].rmse)}</td><td>${f1(lr[k].mae)}</td><td>${f3(lr[k].r2)}</td><td>${pct(lr[k].skill, 1)}</td></tr>`).join("") + `</tbody></table>`;
   }
+  $("lahoreLead").textContent = `${R.lahore.days.toLocaleString("en-US")} days of daily mean PM2.5 from ${R.lahore.start} to ${R.lahore.end}, average ${f1(R.lahore.mean_pm)} µg/m³.`;
   $("heat").addEventListener("mousemove", e => { const c = e.target.closest(".cell"); if (c) Charts.showTip(`<b>${c.dataset.t}</b><div>Mean PM2.5: <b>${c.dataset.v}</b> µg/m³</div>`, e); else Charts.hideTip(); });
   $("heat").addEventListener("mouseleave", Charts.hideTip);
 
   // ---------- About ----------
   const kb = Math.round(JSON.stringify(MODEL).length / 1024);
-  $("sizeLine").textContent = `The five exported XGBoost models hold ${treeCount} trees in a ${kb} KB file, downloaded once.`;
+  $("sizeLine").textContent = `The exported models (${treeCount} forecast trees plus the range models) take ${(kb / 1024).toFixed(1)} MB, downloaded once.`;
   $("deployStep").textContent = `${treeCount} XGBoost trees are exported to JSON and evaluated in JavaScript`;
 
   function draw() { if (view === "studio") drawStudio(); else if (view === "arena") drawArena(); else if (view === "explore") drawExplore(); }

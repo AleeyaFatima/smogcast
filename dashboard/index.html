@@ -56,7 +56,7 @@
 
           <div class="card">
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center">
-              <div><h3>Last 48 hours and the forecast</h3><div class="sub" style="margin:0">Shaded bars around each forecast point show the model's typical error at that horizon.</div></div>
+              <div><h3>Last 48 hours and the forecast</h3><div class="sub" style="margin:0">The shaded band is the 80% range: the model expects the real value to fall inside it about four times in five.</div></div>
               <label class="switch"><input type="checkbox" id="reveal">Reveal what actually happened</label>
             </div>
             <div class="chart" id="chForecast" style="margin-top:10px"></div>
@@ -64,6 +64,13 @@
 
           <div class="tiles" id="tiles"></div>
           <div class="advice" id="advice"></div>
+          <div class="card">
+            <h3>Why this forecast?</h3>
+            <div class="sub">How much each group of inputs pushes the forecast above or below the model's average forecast. Red raises it, blue lowers it.</div>
+            <div class="controls" id="whyCtl"></div>
+            <div class="why" id="why"></div>
+            <div class="why-sum" id="whySum"></div>
+          </div>
         </div>
 
         <div class="card">
@@ -80,7 +87,7 @@
 
     <!-- ================= Model arena ================= -->
     <section class="view" id="view-arena">
-      <div class="head"><div><span class="eyebrow">Model arena</span><h1>Five forecasters, one test year</h1><p id="arenaLead"></p></div></div>
+      <div class="head"><div><span class="eyebrow">Model arena</span><h1>Six forecasters, one test year</h1><p id="arenaLead"></p></div></div>
       <div class="kpis" id="arenaKpis"></div>
       <div class="card">
         <h3>How each model holds up as the horizon grows</h3><div class="sub" id="metricSub"></div>
@@ -91,6 +98,13 @@
         <div class="card"><h3>Predicted against actual</h3><div class="sub">XGBoost on 500 random test hours. Points on the dotted line are perfect forecasts.</div><div class="controls" id="scCtl"></div><div class="chart" id="chScatter"></div></div>
       </div>
       <div class="card" style="margin-top:14px"><h3>Full table</h3><div class="sub" id="tableSub"></div><div class="table-wrap" id="table"></div></div>
+      <div class="head" style="margin:26px 0 12px"><div><span class="eyebrow">Extra experiments</span><h1 style="font-size:22px">Three questions we tested</h1></div></div>
+      <div class="card"><h3>How much would a weather forecast help?</h3><div class="sub" id="oracleSub"></div><div class="chart" id="chOracle"></div>
+        <div class="caveat">This is an upper bound for analysis. It uses the weather that really occurred, which no live system has; real weather forecasts contain errors.</div></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>Are the 80% ranges honest?</h3><div class="sub">Share of test hours where the real value fell inside the range. The target is 80%.</div><div class="chart" id="chCover"></div><div class="why-sum" id="coverNote"></div></div>
+        <div class="card"><h3>Is a dedicated alert model better?</h3><div class="sub">A classifier trained only to answer “Unhealthy or worse in h hours?”, against simply thresholding the forecast. F1 score, higher is better.</div><div class="table-wrap" id="alertTable"></div><div class="why-sum" id="alertNote"></div></div>
+      </div>
       <div class="grid g2" style="margin-top:14px">
         <div class="card"><h3>Air-quality category confusion matrix</h3><div class="sub">XGBoost. Each row shows where the hours of one actual category ended up, in percent.</div><div class="controls" id="cmCtl"></div><div id="cm"></div></div>
         <div class="card"><h3>What the model looks at</h3><div class="sub">Top 10 features by XGBoost gain.</div><div class="controls" id="impCtl"></div><div class="chart" id="chImp"></div></div>
@@ -109,6 +123,13 @@
         <div class="card"><h3>Wind speed</h3><div class="sub">Mean PM2.5 by cumulated wind speed (m/s). Wind clears the air.</div><div class="chart" id="chSpeed"></div></div>
       </div>
       <div class="card" style="margin-top:14px"><h3>How long does the air remember?</h3><div class="sub">Autocorrelation of PM2.5: how similar the level is to its value some hours earlier. The forecast horizons are marked.</div><div class="chart" id="chAc"></div></div>
+          <div class="head" style="margin:26px 0 12px"><div><span class="eyebrow">Local case study</span><h1 style="font-size:22px">Lahore, 2022 to 2026</h1><p id="lahoreLead"></p></div></div>
+      <div class="grid g2">
+        <div class="card"><h3>Both cities peak in winter</h3><div class="sub">Mean PM2.5 by month. Beijing 2010–2014 from a monitor; Lahore 2022–2026 from modelled estimates.</div><div class="chart" id="chLahoreMonth"></div></div>
+        <div class="card"><h3>Predicting tomorrow in Lahore</h3><div class="sub">Next-day forecast on the test period, 2025 to February 2026.</div><div class="chart" id="chLahoreSeries"></div></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>Next-day forecast results for Lahore</h3><div class="sub" id="lahoreSub"></div><div class="table-wrap" id="lahoreTable"></div>
+        <div class="caveat">The Lahore file holds daily values modelled by the CAMS global system, not readings from a monitoring station, and it has no weather. The hourly Beijing model cannot be applied to it, so the same method was repeated at daily scale.</div></div>
     </section>
 
     <!-- ================= How it works ================= -->
@@ -121,14 +142,14 @@
           <div class="step"><b>Clean</b><span>Fill PM2.5 gaps of up to 6 hours; never score against a filled value</span></div>
           <div class="step"><b>Features</b><span>29 inputs: PM2.5 lags and rolling statistics, weather, wind direction, time of day and year</span></div>
           <div class="step"><b>Split by time</b><span>Train 2010–2012, validate 2013, test 2014</span></div>
-          <div class="step"><b>Train</b><span>Ridge, Random Forest, XGBoost and an LSTM, for 1, 3, 6, 12 and 24 hours ahead</span></div>
+          <div class="step"><b>Train</b><span>Ridge, Random Forest, XGBoost, an LSTM and their ensemble, for 1, 3, 6, 12 and 24 hours ahead</span></div>
           <div class="step"><b>Deploy</b><span id="deployStep">The XGBoost trees are exported to JSON and evaluated in JavaScript</span></div>
         </div></div>
       <div class="grid g2" style="margin-top:14px">
         <div class="card"><h3>How data leakage is avoided</h3><ul class="list"><li>The split is chronological. A random split would put neighbouring hours on both sides and inflate every score.</li><li>Each feature uses only information available at the moment of the forecast.</li><li>Scalers are fitted on the training years only.</li><li>Early stopping uses 2013; the 2014 test year is scored once.</li></ul></div>
-        <div class="card"><h3>Why this page needs no server</h3><ul class="list"><li id="sizeLine">The exported model is small enough to download once.</li><li>Every forecast is computed on your device in under a millisecond, so nothing can time out.</li><li>The browser model was checked against the Python model on 1,000 predictions and matches to within 0.001 µg/m³.</li><li>Any static host can serve it: Vercel, Netlify, GitHub Pages, Cloudflare Pages or Render.</li></ul></div>
+        <div class="card"><h3>Why this page needs no server</h3><ul class="list"><li id="sizeLine">The exported model is small enough to download once.</li><li>Every forecast is computed on your device in under a millisecond, so nothing can time out.</li><li>The browser model was checked against the Python model on 300 forecasts and matches to within 0.001 µg/m³; its ranges and explanations match too.</li><li>Any static host can serve it: Vercel, Netlify, GitHub Pages, Cloudflare Pages or Render.</li></ul></div>
         <div class="card"><h3>Limitations</h3><ul class="list"><li>One monitoring station in one city, with data from 2010 to 2014.</li><li>The model sees the current weather but no weather forecast, which is what really drives pollution a day ahead.</li><li>Extreme episodes are rare and tend to be under-predicted.</li><li>Forecasts are for study purposes and are not health advice.</li></ul></div>
-        <div class="card"><h3>Future work</h3><ul class="list"><li>Add weather-forecast inputs for the target hour.</li><li>Train on several stations and cities, for example Lahore.</li><li>Predict a range of likely values instead of one number.</li></ul></div>
+        <div class="card"><h3>Future work</h3><ul class="list"><li>Add real weather-forecast inputs; our experiment shows they could cut the day-ahead error by about a third.</li><li>Obtain hourly monitor data for Lahore and Islamabad.</li><li>Widen the ranges at long horizons, where they are currently too narrow.</li></ul></div>
       </div>
       <div class="card" style="margin-top:14px"><h3>Team</h3><div class="sub">Instructor: Mr. Qadeer Asghar</div>
         <div class="people"><div class="person"><b>Aleeya Fatima</b><span>24108108</span></div><div class="person"><b>Amna Khalid</b><span>24108112</span></div><div class="person"><b>Hadbah Inshal</b><span>24108254</span></div><div class="person"><b>Manaf Yousafzai</b><span>24108122</span></div><div class="person"><b>Abdul Shakoor</b><span>24108102</span></div><div class="person"><b>Taimur Sultan</b><span>24108145</span></div></div></div>

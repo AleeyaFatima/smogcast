@@ -7,7 +7,7 @@
   --tip-bg: #f3efff; --tip-ink: #150e2b; --shadow: 0 10px 30px rgba(0, 0, 0, .35);
   /* Chart series: forecast, actual, what-if; then the five models */
   --c-forecast: #9887ef; --c-actual: #12a5c2; --c-whatif: #e0559c; --c-history: #d9d0ff;
-  --m-persistence: #8f8c9c; --m-ridge: #338ced; --m-rf: #00a888; --m-xgb: #9887ef; --m-lstm: #e76624;
+  --m-persistence: #8f8c9c; --m-ridge: #338ced; --m-rf: #00a888; --m-xgb: #9887ef; --m-lstm: #e76624; --m-ens: #f3efff; --up: #eb6263; --down: #338ced;
   --seq-0: #1a1233; --seq-1: #c4b5fd;
 }
 :root[data-theme="light"] {
@@ -17,7 +17,7 @@
   --glow: radial-gradient(900px 420px at 85% -10%, rgba(139, 92, 246, .20), transparent 70%), radial-gradient(700px 380px at -10% 110%, rgba(8, 145, 178, .10), transparent 70%);
   --tip-bg: #1c1238; --tip-ink: #ffffff; --shadow: 0 8px 24px rgba(60, 30, 140, .10);
   --c-forecast: #6a4ce2; --c-actual: #0891b2; --c-whatif: #db2777; --c-history: #3b2a7a;
-  --m-persistence: #8a8794; --m-ridge: #257de0; --m-rf: #00b894; --m-xgb: #6a4ce2; --m-lstm: #f47230;
+  --m-persistence: #8a8794; --m-ridge: #257de0; --m-rf: #00b894; --m-xgb: #6a4ce2; --m-lstm: #f47230; --m-ens: #1c1238; --up: #d93f3f; --down: #257de0;
   --seq-0: #ffffff; --seq-1: #5b2fd1;
 }
 
@@ -138,3 +138,16 @@ code { background: var(--surface-2); border-radius: 5px; padding: 1px 6px; font-
   .brand { margin: 0 8px 0 0; } .nav-btn { width: auto; padding: 7px 10px; } .nav-btn.on { box-shadow: inset 0 -3px 0 var(--accent); } .side-foot { display: none; }
   main { padding: 18px 14px 50px; } .g2, .g3 { grid-template-columns: 1fr; } .tiles { grid-template-columns: repeat(2, 1fr); } .kpis { grid-template-columns: repeat(2, 1fr); } .big { font-size: 44px; }
 }
+
+/* ---------- Why-this-forecast bars and small notes ---------- */
+.why { display: grid; gap: 8px; }
+.why-row { display: grid; grid-template-columns: 210px minmax(0, 1fr) 64px; align-items: center; gap: 10px; font-size: 13.5px; color: var(--muted); }
+.why-track { position: relative; height: 18px; background: var(--surface-2); border-radius: 5px; }
+.why-track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--axis); }
+.why-bar { position: absolute; top: 2px; bottom: 2px; border-radius: 4px; }
+.why-val { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+.why-sum { font-size: 13.5px; color: var(--muted); margin-top: 10px; }
+.why-sum b { color: var(--ink); }
+.caveat { font-size: 13px; color: var(--muted); border-left: 3px solid var(--accent); padding: 6px 12px; background: var(--surface-2); border-radius: 6px; margin-top: 12px; }
+.mini td, .mini th { padding: 6px 8px; font-size: 13.5px; }
+@media (max-width: 860px) { .why-row { grid-template-columns: 130px minmax(0, 1fr) 56px; } }

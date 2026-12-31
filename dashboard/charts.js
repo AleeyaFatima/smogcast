@@ -73,7 +73,7 @@
   /* Lines. o: {series:[{name,color,points:[[x,y]],dash,markers}], xLabel,yLabel,xFmt,yFmt,xTickFmt,yTickFmt,xDomain,yDomain,
                xTicks, bands:[{y0,y1,color,label}], vline, whiskers:[{x,y,e,color}], ref:[[x,y],[x,y]], height, tipTitle} */
   function line(box, o) {
-    box.innerHTML = ""; legend(box, o.series);
+    box.innerHTML = ""; legend(box, o.area ? o.series.concat([{ name: o.area.name, color: o.area.color, line: false }]) : o.series);
     const f = frame(box, o.height || 290, { l: 48, r: o.bands ? 84 : 14, t: 26, b: 44 });
     const all = o.series.flatMap(s => s.points), xd = o.xDomain || [Math.min(...all.map(p => p[0])), Math.max(...all.map(p => p[0]))];
     const yd = o.yDomain || [Math.min(0, ...all.map(p => p[1])), Math.max(...all.map(p => p[1])) * 1.1];
@@ -85,6 +85,11 @@
       if (sy(bot) - sy(top) > 13) { const t = el("text", { x: f.x1 + 6, y: (sy(top) + sy(bot)) / 2 + 4, class: "bandlab" }, f.svg); t.textContent = b.label; t.style.fill = b.color; }
     });
     yAxis(f, ticks(yd[0], yd[1]), sy, o.yTickFmt || yFmt, o.yLabel);
+    if (o.area && o.area.points.length > 1) {      // shaded range between a low and a high line: [[x, low, high], ...]
+      const P = o.area.points, cl = v => sy(Math.max(yd[0], Math.min(v, yd[1])));
+      const d = P.map((p, i) => (i ? "L" : "M") + sx(p[0]).toFixed(1) + "," + cl(p[2]).toFixed(1)).join("") + P.slice().reverse().map(p => "L" + sx(p[0]).toFixed(1) + "," + cl(p[1]).toFixed(1)).join("") + "Z";
+      el("path", { d, opacity: 0.2 }, f.svg).style.fill = o.area.color;
+    }
     (o.xTicks || ticks(xd[0], xd[1], 6)).forEach(t => el("text", { x: sx(t), y: f.y1 + 16, "text-anchor": "middle", class: "tick" }, f.svg).textContent = (o.xTickFmt || xFmt)(t));
     if (o.xLabel) el("text", { x: (f.x0 + f.x1) / 2, y: f.h - 6, "text-anchor": "middle", class: "axl" }, f.svg).textContent = o.xLabel;
     el("line", { x1: f.x0, x2: f.x1, y1: f.y1, y2: f.y1, class: "axis" }, f.svg);
