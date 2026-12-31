@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SmogCast · PM2.5 forecasting studio</title>
+<meta name="description" content="Interactive smog forecasting: an XGBoost model that runs in your browser predicts PM2.5 up to 24 hours ahead.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/space-grotesk@5.0.18/index.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+
+  <aside class="side">
+    <div class="brand"><span class="brand-mark">S</span>SmogCast</div>
+    <button class="nav-btn on" data-view="studio" type="button"><span class="ico">◎</span>Forecast studio</button>
+    <button class="nav-btn" data-view="arena" type="button"><span class="ico">▤</span>Model arena</button>
+    <button class="nav-btn" data-view="explore" type="button"><span class="ico">◫</span>Data explorer</button>
+    <button class="nav-btn" data-view="about" type="button"><span class="ico">ⓘ</span>How it works</button>
+    <div class="side-foot">
+      <span class="pill" id="modelPill"><span class="dot"></span>Model loading…</span>
+      <button class="ghost" id="themeBtn" type="button">Light theme</button>
+      <span>Machine Learning Lab · BS (AI)-5A<br>SZABIST Islamabad</span>
+    </div>
+  </aside>
+
+  <main>
+    <!-- ================= Forecast studio ================= -->
+    <section class="view on" id="view-studio">
+      <div class="head">
+        <div><span class="eyebrow">Forecast studio</span><h1>What will the air be like in 24 hours?</h1>
+          <p>Pick any hour of 2014, a year the model never saw in training. It forecasts PM2.5 for the next 1 to 24 hours from the pollution history and the weather at that moment, then you can reveal what really happened.</p></div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="timebar">
+          <input type="date" id="date" min="2014-01-01" max="2014-12-30" aria-label="Date">
+          <div class="hour"><span class="note">Hour</span><input type="range" id="hour" min="0" max="23" step="1" aria-label="Hour of day"><output id="hourOut">08:00</output></div>
+          <button class="ghost" id="back" type="button" title="One hour back">◀ 1 h</button>
+          <button class="ghost" id="fwd" type="button" title="One hour forward">1 h ▶</button>
+          <button class="primary" id="play" type="button">▶ Play</button>
+          <button class="ghost" id="smogJump" type="button">Jump to a smog episode</button>
+          <button class="ghost" id="cleanJump" type="button">Jump to a clean day</button>
+        </div>
+      </div>
+
+      <div class="grid studio">
+        <div class="grid">
+          <div class="card">
+            <div class="now">
+              <div><div class="note">PM2.5 right now · <span id="nowTime"></span></div><div class="big"><span id="nowPm">–</span><small>µg/m³</small></div></div>
+              <div><span class="badge" id="nowBadge">–</span></div>
+              <div class="chips" id="nowChips"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center">
+              <div><h3>Last 48 hours and the forecast</h3><div class="sub" style="margin:0">Shaded bars around each forecast point show the model's typical error at that horizon.</div></div>
+              <label class="switch"><input type="checkbox" id="reveal">Reveal what actually happened</label>
+            </div>
+            <div class="chart" id="chForecast" style="margin-top:10px"></div>
+          </div>
+
+          <div class="tiles" id="tiles"></div>
+          <div class="advice" id="advice"></div>
+        </div>
+
+        <div class="card">
+          <h3>What-if lab</h3>
+          <div class="sub">Change the current conditions and watch the forecast move. The pink line is the what-if forecast.</div>
+          <div class="ctl" id="ctl"></div>
+          <div style="margin-top:12px"><div class="note" style="margin-bottom:6px">Wind direction</div><div class="seg-row" id="windSeg"></div></div>
+          <div class="delta" id="delta" style="margin-top:14px"></div>
+          <div style="display:flex;gap:8px;margin-top:12px"><button class="ghost" id="reset" type="button">Reset to real values</button></div>
+          <p class="note" style="margin-top:12px">The model learned patterns from past data. A what-if shows how the model reacts, which is not the same as a physical simulation of the atmosphere.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= Model arena ================= -->
+    <section class="view" id="view-arena">
+      <div class="head"><div><span class="eyebrow">Model arena</span><h1>Five forecasters, one test year</h1><p id="arenaLead"></p></div></div>
+      <div class="kpis" id="arenaKpis"></div>
+      <div class="card">
+        <h3>How each model holds up as the horizon grows</h3><div class="sub" id="metricSub"></div>
+        <div class="controls" id="metricCtl"></div><div class="chart" id="chHorizon"></div>
+      </div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>Models side by side</h3><div class="sub">Same metric, one horizon at a time.</div><div class="controls" id="hCtl"></div><div class="chart" id="chModels"></div></div>
+        <div class="card"><h3>Predicted against actual</h3><div class="sub">XGBoost on 500 random test hours. Points on the dotted line are perfect forecasts.</div><div class="controls" id="scCtl"></div><div class="chart" id="chScatter"></div></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>Full table</h3><div class="sub" id="tableSub"></div><div class="table-wrap" id="table"></div></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>Air-quality category confusion matrix</h3><div class="sub">XGBoost. Each row shows where the hours of one actual category ended up, in percent.</div><div class="controls" id="cmCtl"></div><div id="cm"></div></div>
+        <div class="card"><h3>What the model looks at</h3><div class="sub">Top 10 features by XGBoost gain.</div><div class="controls" id="impCtl"></div><div class="chart" id="chImp"></div></div>
+      </div>
+    </section>
+
+    <!-- ================= Data explorer ================= -->
+    <section class="view" id="view-explore">
+      <div class="head"><div><span class="eyebrow">Data explorer</span><h1>Five years of Beijing air, hour by hour</h1><p id="exploreLead"></p></div></div>
+      <div class="kpis" id="exploreKpis"></div>
+      <div class="card"><h3>When is the air worst?</h3><div class="sub">Mean PM2.5 for every month and hour of day. A stronger colour means more polluted. Hover a cell for its value.</div><div id="heat"></div></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>Hours per air-quality category</h3><div class="sub">Share of all measured hours, US EPA categories for PM2.5.</div><div class="chart" id="chCat"></div></div>
+        <div class="card"><h3>Mean PM2.5 by month</h3><div class="sub">Winter heating season against summer.</div><div class="chart" id="chMonth"></div></div>
+        <div class="card"><h3>Wind direction</h3><div class="sub">Mean PM2.5 for each wind direction.</div><div class="chart" id="chDir"></div></div>
+        <div class="card"><h3>Wind speed</h3><div class="sub">Mean PM2.5 by cumulated wind speed (m/s). Wind clears the air.</div><div class="chart" id="chSpeed"></div></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>How long does the air remember?</h3><div class="sub">Autocorrelation of PM2.5: how similar the level is to its value some hours earlier. The forecast horizons are marked.</div><div class="chart" id="chAc"></div></div>
+    </section>
+
+    <!-- ================= How it works ================= -->
+    <section class="view" id="view-about">
+      <div class="head"><div><span class="eyebrow">How it works</span><h1>From raw readings to a forecast in your browser</h1>
+        <p>Fine particles (PM2.5) are the main component of smog and the pollutant most harmful to health. Knowing tomorrow's level today gives schools, hospitals and city authorities time to act.</p></div></div>
+      <div class="card"><h3>Pipeline</h3><div class="sub">Every step that learns from data uses the training years only.</div>
+        <div class="steps">
+          <div class="step"><b>Load</b><span>43,824 hourly records, 2010–2014, US Embassy Beijing plus airport weather</span></div>
+          <div class="step"><b>Clean</b><span>Fill PM2.5 gaps of up to 6 hours; never score against a filled value</span></div>
+          <div class="step"><b>Features</b><span>29 inputs: PM2.5 lags and rolling statistics, weather, wind direction, time of day and year</span></div>
+          <div class="step"><b>Split by time</b><span>Train 2010–2012, validate 2013, test 2014</span></div>
+          <div class="step"><b>Train</b><span>Ridge, Random Forest, XGBoost and an LSTM, for 1, 3, 6, 12 and 24 hours ahead</span></div>
+          <div class="step"><b>Deploy</b><span id="deployStep">The XGBoost trees are exported to JSON and evaluated in JavaScript</span></div>
+        </div></div>
+      <div class="grid g2" style="margin-top:14px">
+        <div class="card"><h3>How data leakage is avoided</h3><ul class="list"><li>The split is chronological. A random split would put neighbouring hours on both sides and inflate every score.</li><li>Each feature uses only information available at the moment of the forecast.</li><li>Scalers are fitted on the training years only.</li><li>Early stopping uses 2013; the 2014 test year is scored once.</li></ul></div>
+        <div class="card"><h3>Why this page needs no server</h3><ul class="list"><li id="sizeLine">The exported model is small enough to download once.</li><li>Every forecast is computed on your device in under a millisecond, so nothing can time out.</li><li>The browser model was checked against the Python model on 1,000 predictions and matches to within 0.001 µg/m³.</li><li>Any static host can serve it: Vercel, Netlify, GitHub Pages, Cloudflare Pages or Render.</li></ul></div>
+        <div class="card"><h3>Limitations</h3><ul class="list"><li>One monitoring station in one city, with data from 2010 to 2014.</li><li>The model sees the current weather but no weather forecast, which is what really drives pollution a day ahead.</li><li>Extreme episodes are rare and tend to be under-predicted.</li><li>Forecasts are for study purposes and are not health advice.</li></ul></div>
+        <div class="card"><h3>Future work</h3><ul class="list"><li>Add weather-forecast inputs for the target hour.</li><li>Train on several stations and cities, for example Lahore.</li><li>Predict a range of likely values instead of one number.</li></ul></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h3>Team</h3><div class="sub">Instructor: Mr. Qadeer Asghar</div>
+        <div class="people"><div class="person"><b>Aleeya Fatima</b><span>24108108</span></div><div class="person"><b>Amna Khalid</b><span>24108112</span></div><div class="person"><b>Hadbah Inshal</b><span>24108254</span></div><div class="person"><b>Manaf Yousafzai</b><span>24108122</span></div><div class="person"><b>Abdul Shakoor</b><span>24108102</span></div><div class="person"><b>Taimur Sultan</b><span>24108145</span></div></div></div>
+      <div class="card" style="margin-top:14px"><h3>References</h3><ol class="refs">
+        <li>X. Liang et al., “Assessing Beijing's PM2.5 pollution: severity, weather impact, APEC and winter heating,” Proc. Royal Society A, vol. 471, 2015. Dataset: <a href="https://archive.ics.uci.edu/dataset/381/beijing+pm2+5+data">UCI Machine Learning Repository, Beijing PM2.5 Data</a>.</li>
+        <li>T. Chen and C. Guestrin, “XGBoost: A Scalable Tree Boosting System,” Proc. KDD, 2016.</li>
+        <li>L. Breiman, “Random Forests,” Machine Learning, vol. 45, 2001.</li>
+        <li>S. Hochreiter and J. Schmidhuber, “Long Short-Term Memory,” Neural Computation, vol. 9, 1997.</li>
+        <li>US Environmental Protection Agency, Air Quality Index breakpoints for PM2.5 (2024 revision).</li></ol></div>
+    </section>
+  </main>
+</div>
+
+<script src="charts.js"></script>
+<script src="model.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
